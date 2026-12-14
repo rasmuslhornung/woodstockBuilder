@@ -582,8 +582,28 @@
     html.dev-phone #tb-count { display: none !important; }
     html.dev-phone .btn-ghost { padding: .28rem .55rem; font-size: .7rem; }
 
-    /* Kits toggle button — visible on phone only when model loaded */
+    /* Kits picker — floating pill bottom-left, phone only (desktop/tablet have the sidebar) */
     #kits-toggle-btn { display: none; }
+    #module-panel-close { display: none; }
+    html.dev-phone #module-panel-close { display: inline-flex; margin-left: .4rem; }
+    html.dev-phone #kits-toggle-btn {
+      display: flex; align-items: center; gap: .35rem;
+      position: fixed; z-index: 41;
+      left: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+      height: 44px; padding: 0 1.05rem; border-radius: 22px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      font-size: .85rem; font-weight: 600; cursor: pointer;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.22);
+      -webkit-tap-highlight-color: transparent;
+    }
+    html.dev-phone #kits-toggle-btn:active { background: var(--surface2); }
+    /* Lift above the assembly bar while building */
+    html.dev-phone body:has(#assembly-bar.show) #kits-toggle-btn {
+      bottom: calc(var(--asm-bar-h, 120px) + .75rem);
+    }
+    html.dev-phone body:has(#assembly-bar.show) #measure-float {
+      bottom: calc(var(--asm-bar-h, 120px) + .75rem);
+    }
 
     /* Landing card — full-bleed on phone */
     html.dev-phone .lc {
@@ -603,7 +623,8 @@
       left: 0 !important; right: 0 !important;
       bottom: 0;
       width: 100% !important;
-      height: 60vh;
+      height: auto;
+      max-height: 55vh;
       border-right: none;
       border-top: 1px solid var(--border);
       border-radius: 16px 16px 0 0;
@@ -612,8 +633,9 @@
       pointer-events: none;
       transform: translateY(100%);
       transition: transform .32s cubic-bezier(.4,0,.2,1) !important;
-      z-index: 40;
+      z-index: 60;
       padding-bottom: env(safe-area-inset-bottom, 0px);
+      box-shadow: 0 -8px 30px rgba(0,0,0,.25);
     }
     html.dev-phone #module-panel.show {
       transform: translateY(0);
@@ -846,7 +868,6 @@
   <span class="sep">|</span>
   <span id="tb-count">—</span>
   <div class="spacer"></div>
-  <button class="btn-ghost" id="kits-toggle-btn" style="display:none">☰ Kits</button>
   <button class="btn-ghost" id="print-manual-btn" style="display:none">⎙ Print Manual</button>
   <button class="btn-ghost" id="find-btn" style="display:none">🔍 Find</button>
   <button class="btn-ghost" id="plan-btn" style="display:none">⊞ Plan</button>
@@ -863,6 +884,7 @@
   <div class="ph">
     <span class="ph-title">Modules</span>
     <button class="ph-btn" id="show-all-btn" style="visibility:hidden">Show All</button>
+    <button class="ph-close" id="module-panel-close">✕</button>
   </div>
   <div id="module-list"></div>
 </div>
@@ -925,6 +947,9 @@
     <button class="asm-exit" id="asm-exit">✕ Exit Build</button>
   </div>
 </div>
+
+<!-- Floating kit picker button (phone only) -->
+<button id="kits-toggle-btn" style="display:none">☰ Kits</button>
 
 <!-- Floating measure controls -->
 <div id="measure-float">
@@ -1529,8 +1554,9 @@ function buildModuleLegend() {
       item.style.paddingLeft  = '';
     });
     item.addEventListener('click', () => {
-      if (assemblyModule === mod) exitAssembly(true);
-      else enterAssembly(mod);
+      if (assemblyModule === mod) { exitAssembly(true); return; }
+      if (assemblyModule) exitAssembly(false);
+      enterAssembly(mod);
     });
     list.appendChild(item);
   });
@@ -1548,7 +1574,7 @@ function showAllModules(doFit = true) {
 }
 
 function refreshLegendState() {
-  const iso = isolatedModule;
+  const iso = assemblyModule || isolatedModule;
   document.querySelectorAll('.mod-item').forEach(el => {
     el.classList.toggle('active',  el.dataset.mod === iso);
     el.classList.toggle('dimmed',  iso !== null && el.dataset.mod !== iso);
@@ -2897,19 +2923,37 @@ if (IS_TOUCH) {
 
 // ── Kits toggle (phone) — bottom-sheet module panel ──────────────────────────
 document.getElementById('kits-toggle-btn').addEventListener('click', () => {
-  document.getElementById('module-panel').classList.toggle('show');
+  const open = document.getElementById('module-panel').classList.toggle('show');
+  if (open) {
+    document.getElementById('asm-list-panel').classList.remove('phone-open');
+    document.getElementById('info-panel').classList.remove('open');
+  }
 });
+
+document.getElementById('module-panel-close').addEventListener('click', () => {
+  document.getElementById('module-panel').classList.remove('show');
+});
+
+// Keep the floating buttons clear of the (variable-height) assembly bar on phone
+if (IS_PHONE && window.ResizeObserver) {
+  const _asmBar = document.getElementById('assembly-bar');
+  new ResizeObserver(() => {
+    if (_asmBar.offsetHeight)
+      document.documentElement.style.setProperty('--asm-bar-h', _asmBar.offsetHeight + 'px');
+  }).observe(_asmBar);
+}
 
 // Tap canvas on phone → close open bottom sheets
 canvas.addEventListener('touchstart', () => {
   if (!IS_PHONE) return;
-  if (!assemblyModule)  document.getElementById('module-panel').classList.remove('show');
+  document.getElementById('module-panel').classList.remove('show');
   document.getElementById('info-panel').classList.remove('open');
 }, { passive: true });
 
 // ── Steps list toggle (phone) ─────────────────────────────────────────────────
 document.getElementById('asm-list-btn').addEventListener('click', () => {
   document.getElementById('asm-list-panel').classList.toggle('phone-open');
+  document.getElementById('module-panel').classList.remove('show');
 });
 
 // Close steps panel when a step item is tapped on phone
