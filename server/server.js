@@ -11,11 +11,30 @@ const PORT = process.env.PORT || 4000;
 // Set ADMIN_PASSWORD env var before deploying, or change the fallback here
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "changeme";
 
-const PROJECTS_PATH = path.join(__dirname, "projects.json");
 const UPLOADS_DIR   = path.join(__dirname, "uploads");
+// Metadata lives inside uploads/ because that folder is the persistent Railway
+// volume; anything else in the container is wiped on every deploy.
+const DATA_DIR      = path.join(UPLOADS_DIR, "_data");
+const PROJECTS_PATH = path.join(DATA_DIR, "projects.json");
+const REPORTS_PATH  = path.join(DATA_DIR, "reports.json");
+const DEMO_PATH     = path.join(DATA_DIR, "demo.json");
 
-if (!fs.existsSync(UPLOADS_DIR))   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// One-time migration: carry over files from the old (non-persistent) location
+for (const [name, target] of [["projects.json", PROJECTS_PATH], ["reports.json", REPORTS_PATH], ["demo.json", DEMO_PATH]]) {
+  const legacy = path.join(__dirname, name);
+  if (!fs.existsSync(target) && fs.existsSync(legacy)) {
+    fs.copyFileSync(legacy, target);
+    console.log(`[startup] Migrated ${name} to ${DATA_DIR}`);
+  }
+}
 if (!fs.existsSync(PROJECTS_PATH)) fs.writeFileSync(PROJECTS_PATH, "[]");
+if (!fs.existsSync(REPORTS_PATH))  fs.writeFileSync(REPORTS_PATH, "[]");
+if (!fs.existsSync(DEMO_PATH))     fs.writeFileSync(DEMO_PATH, "null");
+
+// Folders in uploads/ that are not projects (_tmp for multer, _data for metadata)
+const isProjectDir = entry => entry.isDirectory() && !entry.name.startsWith("_");
 
 // ── Auto-recover on startup ───────────────────────────────────────────────────
 // If projects.json is empty but uploads exist, rebuild from disk automatically.
@@ -28,7 +47,7 @@ if (!fs.existsSync(PROJECTS_PATH)) fs.writeFileSync(PROJECTS_PATH, "[]");
     const recovered = [];
     if (fs.existsSync(UPLOADS_DIR)) {
       for (const entry of fs.readdirSync(UPLOADS_DIR, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === "_tmp") continue;
+        if (!isProjectDir(entry)) continue;
         const code  = entry.name.toUpperCase();
         const dir   = path.join(UPLOADS_DIR, entry.name);
         const files = fs.readdirSync(dir).filter(f => f.endsWith(".3dm"));
@@ -184,8 +203,6 @@ app.get("/api/viewer/files/:code/:filename", (req, res) => {
 });
 
 // POST /api/viewer/reports — receive a flag/issue report from a customer
-const REPORTS_PATH = path.join(__dirname, "reports.json");
-if (!fs.existsSync(REPORTS_PATH)) fs.writeFileSync(REPORTS_PATH, "[]");
 
 app.post("/api/viewer/reports", express.json({ limit: "12mb" }), (req, res) => {
   const { element, module: mod, step, note, photo, projectName, sentAt } = req.body || {};
@@ -230,8 +247,6 @@ app.get("/api/viewer/reports", requireAdmin, (req, res) => {
 
 // ── Demo project ─────────────────────────────────────────────────────────────
 // Admin can mark one project as the "demo" used in the interactive guide.
-const DEMO_PATH = path.join(__dirname, "demo.json");
-if (!fs.existsSync(DEMO_PATH)) fs.writeFileSync(DEMO_PATH, "null");
 
 // GET /api/viewer/demo — public: returns demo project info (or null)
 app.get("/api/viewer/demo", (req, res) => {
@@ -265,7 +280,7 @@ app.get("/api/viewer/scan-uploads", requireAdmin, (req, res) => {
 
     if (fs.existsSync(UPLOADS_DIR)) {
       for (const entry of fs.readdirSync(UPLOADS_DIR, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === "_tmp") continue;
+        if (!isProjectDir(entry)) continue;
         const code = entry.name.toUpperCase();
         if (existCodes.has(code)) continue; // already in projects.json
 
@@ -300,7 +315,7 @@ app.post("/api/viewer/scan-uploads", requireAdmin, (req, res) => {
 
     if (fs.existsSync(UPLOADS_DIR)) {
       for (const entry of fs.readdirSync(UPLOADS_DIR, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === "_tmp") continue;
+        if (!isProjectDir(entry)) continue;
         const code = entry.name.toUpperCase();
         if (existCodes.has(code)) continue;
 
