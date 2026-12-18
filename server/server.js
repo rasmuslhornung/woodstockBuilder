@@ -4,6 +4,7 @@ const fs      = require("fs");
 const cors    = require("cors");
 const multer  = require("multer");
 const crypto  = require("crypto");
+const { execFile } = require("child_process");
 
 const app  = express();
 const PORT = process.env.PORT || 4000;
@@ -74,6 +75,41 @@ const isProjectDir = entry => entry.isDirectory() && !entry.name.startsWith("_")
   }
 })();
 
+// ── Filename encoding repair ──────────────────────────────────────────────────
+// Multer reads the uploaded filename as Latin-1, so "Gyngetræet" became
+// "GyngetrÃ¦et". Undo that when the string is valid UTF-8 read as Latin-1;
+// leave any other string untouched.
+function fixFilenameEncoding(s) {
+  if (!s || !/[\u0080-\u00ff]/.test(s) || /[^\u0000-\u00ff]/.test(s)) return s;
+  const fixed = Buffer.from(s, "latin1").toString("utf8");
+  return fixed.includes("\uFFFD") ? s : fixed;
+}
+
+// Repair names of projects uploaded before the fix (renames the file on disk too)
+(function repairFilenames() {
+  try {
+    const projects = JSON.parse(fs.readFileSync(PROJECTS_PATH, "utf8"));
+    let changed = 0;
+    for (const p of projects) {
+      const fixedFile = fixFilenameEncoding(p.filename);
+      if (fixedFile !== p.filename) {
+        const from = path.join(UPLOADS_DIR, p.code, p.filename);
+        const to   = path.join(UPLOADS_DIR, p.code, fixedFile);
+        if (fs.existsSync(from) && !fs.existsSync(to)) fs.renameSync(from, to);
+        if (fs.existsSync(to)) { p.filename = fixedFile; changed++; }
+      }
+      const fixedName = fixFilenameEncoding(p.projectName);
+      if (fixedName !== p.projectName) { p.projectName = fixedName; changed++; }
+    }
+    if (changed) {
+      fs.writeFileSync(PROJECTS_PATH, JSON.stringify(projects, null, 2));
+      console.log(`[startup] Repaired ${changed} garbled file/project name(s)`);
+    }
+  } catch (err) {
+    console.error("[startup] Filename repair failed:", err);
+  }
+})();
+
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "..", "public")));
@@ -124,16 +160,17 @@ app.post("/api/viewer/projects", requireAdmin, upload.single("file"), (req, res)
   if (!projectName?.trim()) return res.status(400).json({ error: "projectName is required" });
 
   const code       = generateCode();
+  const filename   = path.basename(fixFilenameEncoding(req.file.originalname));
   const projectDir = path.join(UPLOADS_DIR, code);
   fs.mkdirSync(projectDir, { recursive: true });
-  fs.renameSync(req.file.path, path.join(projectDir, req.file.originalname));
+  fs.renameSync(req.file.path, path.join(projectDir, filename));
 
   const project = {
     code,
     projectName: projectName.trim(),
     clientName:  (clientName || "").trim(),
     modelType:   modelType === "quotation" ? "quotation" : "production",
-    filename:    req.file.originalname,
+    filename,
     fileSize:    req.file.size,
     createdAt:   new Date().toISOString()
   };
@@ -141,6 +178,7 @@ app.post("/api/viewer/projects", requireAdmin, upload.single("file"), (req, res)
   const projects = readProjects();
   projects.unshift(project);
   writeProjects(projects);
+  queueCompact(code);
   res.json({ ok: true, project });
 });
 
@@ -173,7 +211,8 @@ app.get("/api/viewer/project/:code", (req, res) => {
     projectName: project.projectName,
     clientName:  project.clientName,
     filename:    project.filename,
-    modelType:   project.modelType || "production"
+    modelType:   project.modelType || "production",
+    compact:     fs.existsSync(compactPath(project.code))
   });
 });
 
@@ -200,6 +239,17 @@ app.get("/api/viewer/files/:code/:filename", (req, res) => {
   const filePath = path.join(UPLOADS_DIR, code, filename);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: "File missing on disk" });
   res.sendFile(filePath);
+});
+
+// GET /api/viewer/compact/:code — the light, phone-friendly version of the model
+app.get("/api/viewer/compact/:code", (req, res) => {
+  const code = req.params.code.toUpperCase();
+  if (!readProjects().some(p => p.code === code)) return res.status(404).json({ error: "Not found" });
+  const file = compactPath(code);
+  if (!fs.existsSync(file)) return res.status(404).json({ error: "Not converted yet" });
+  // Stored gzipped; the browser unpacks it on the fly
+  res.set({ "Content-Type": "application/octet-stream", "Content-Encoding": "gzip" });
+  res.sendFile(file);
 });
 
 // POST /api/viewer/reports — receive a flag/issue report from a customer
@@ -350,7 +400,54 @@ app.post("/api/viewer/scan-uploads", requireAdmin, (req, res) => {
 app.get("/",      (req, res) => res.redirect("/viewer.html"));
 app.get("/admin", (req, res) => res.redirect("/viewer-admin.html"));
 
+// ── Compact model conversion ──────────────────────────────────────────────────
+// Each project gets uploads/<CODE>/model.wsm.gz next to its .3dm (see convert.js).
+// Conversions run one at a time in a child process, so a huge file cannot take
+// the web server down with it. Until a project is converted the viewer falls
+// back to the .3dm.
+function compactPath(code) { return path.join(UPLOADS_DIR, code, "model.wsm.gz"); }
+
+const compactQueue = [];
+const compactFailed = new Set();
+let compactBusy = false;
+
+function queueCompact(code) {
+  if (compactQueue.includes(code)) return;
+  compactQueue.push(code);
+  runCompactQueue();
+}
+
+function runCompactQueue() {
+  if (compactBusy || !compactQueue.length) return;
+  const code    = compactQueue.shift();
+  const project = readProjects().find(p => p.code === code);
+  const input   = project && path.join(UPLOADS_DIR, code, project.filename);
+  if (!input || !fs.existsSync(input) || fs.existsSync(compactPath(code))) return runCompactQueue();
+
+  compactBusy = true;
+  execFile(process.execPath, [path.join(__dirname, "convert.js"), input, compactPath(code)],
+    { maxBuffer: 1024 * 1024 },
+    (err, stdout, stderr) => {
+      compactBusy = false;
+      if (err) {
+        compactFailed.add(code);
+        console.error(`[compact] ${code} failed:`, (stderr || err.message).trim());
+        fs.rmSync(compactPath(code) + ".part", { force: true });
+      } else {
+        console.log(`[compact] ${code} ${stdout.trim()}`);
+      }
+      runCompactQueue();
+    });
+}
+
+// Backfill: convert every existing project that has no compact model yet
+function queueMissingCompacts() {
+  for (const p of readProjects())
+    if (!compactFailed.has(p.code) && !fs.existsSync(compactPath(p.code))) queueCompact(p.code);
+}
+
 app.listen(PORT, () => {
   console.log(`Woodstock Assembly Viewer running on http://localhost:${PORT}`);
   console.log(`Admin panel: http://localhost:${PORT}/admin`);
+  setTimeout(queueMissingCompacts, 5000);   // let the server settle before heavy work
 });

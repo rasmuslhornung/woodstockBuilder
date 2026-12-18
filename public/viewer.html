@@ -1278,6 +1278,42 @@ const API_BASE = location.protocol === 'file:'
 const loader = new Rhino3dmLoader();
 loader.setLibraryPath('https://cdn.jsdelivr.net/npm/rhino3dm@8.4.0/');
 
+// ── Compact model (.wsm.gz) ─────────────────────────────────────────────────────
+// The server converts each uploaded .3dm into a light file with only names and
+// triangles (see server/convert.js). It is a fraction of the size and memory of
+// the .3dm, which is what lets big projects open on a phone.
+const compactMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.8, side: THREE.DoubleSide }); // same default as Rhino3dmLoader
+
+function parseCompactModel(buffer) {
+  const dv = new DataView(buffer);
+  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'WSM1')
+    throw new Error('Not a compact model');
+  const hdrLen = dv.getUint32(4, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, hdrLen)));
+  let totalV = 0, totalI = 0;
+  header.objects.forEach(o => { totalV += o.v; totalI += o.i; });
+  // Typed-array views straight into the downloaded buffer: no copies
+  let off = 8 + hdrLen;
+  const pos = new Float32Array(buffer, off, totalV * 3); off += totalV * 12;
+  const nrm = new Float32Array(buffer, off, totalV * 3); off += totalV * 12;
+  const idx = new Uint32Array (buffer, off, totalI);
+
+  const group = new THREE.Group();
+  let v = 0, i = 0;
+  header.objects.forEach(o => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(v * 3, (v + o.v) * 3), 3));
+    geo.setAttribute('normal',   new THREE.BufferAttribute(nrm.subarray(v * 3, (v + o.v) * 3), 3));
+    geo.setIndex(new THREE.BufferAttribute(idx.subarray(i, i + o.i), 1));
+    const mesh = new THREE.Mesh(geo, compactMaterial);
+    mesh.name = o.name;
+    mesh.userData.attributes = { name: o.name };
+    group.add(mesh);
+    v += o.v; i += o.i;
+  });
+  return group;
+}
+
 // ── Load file ────────────────────────────────────────────────────────────────────
 // ── Landing helpers ──────────────────────────────────────────────────────────────
 function hideLanding() {
@@ -1373,12 +1409,23 @@ async function loadByCode(code) {
     }
     const info = await infoRes.json();
     showLoading(L('loading_file', info.filename));
-    const fileUrl = `${API_BASE}/api/viewer/files/${encodeURIComponent(code)}/${encodeURIComponent(info.filename)}`;
-    loader.load(fileUrl, group => {
+    const onLoaded = group => {
       clearModel();                                          // resets to 'production'
       currentModelType = info.modelType || 'production';    // restore correct type after clear
       _applyGroup(group, info.projectName || info.filename, info.clientName || '');
-    }, undefined, err => {
+    };
+    if (info.compact) {
+      try {
+        const r = await fetch(`${API_BASE}/api/viewer/compact/${encodeURIComponent(code)}`);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        onLoaded(parseCompactModel(await r.arrayBuffer()));
+        return;
+      } catch (e) {
+        console.warn('Compact model failed, falling back to .3dm', e);
+      }
+    }
+    const fileUrl = `${API_BASE}/api/viewer/files/${encodeURIComponent(code)}/${encodeURIComponent(info.filename)}`;
+    loader.load(fileUrl, onLoaded, undefined, err => {
       hideLoading();
       showCodeError(L('err_load_fail'));
       console.error(err);
