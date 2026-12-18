@@ -238,6 +238,7 @@ app.get("/api/viewer/files/:code/:filename", (req, res) => {
   if (!project || project.filename !== filename) return res.status(404).json({ error: "Not found" });
   const filePath = path.join(UPLOADS_DIR, code, filename);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: "File missing on disk" });
+  res.on("finish", () => dropFromCache(filePath));
   res.sendFile(filePath);
 });
 
@@ -400,12 +401,30 @@ app.post("/api/viewer/scan-uploads", requireAdmin, (req, res) => {
 app.get("/",      (req, res) => res.redirect("/viewer.html"));
 app.get("/admin", (req, res) => res.redirect("/viewer-admin.html"));
 
+// ── Page cache ────────────────────────────────────────────────────────────────
+// Linux keeps every file it reads in RAM (page cache), and Railway bills that as
+// the service's memory: after reading the .3dm files the service sat at ~4 GB.
+// Once a big file has been read, tell the kernel to drop it from the cache.
+// Uses GNU dd; if it is missing nothing breaks, memory just stays higher.
+function dropFromCache(file) {
+  execFile("dd", [`if=${file}`, "iflag=nocache", "count=0", "status=none"], () => {});
+}
+
+function dropAllModelsFromCache() {
+  for (const p of readProjects()) dropFromCache(path.join(UPLOADS_DIR, p.code, p.filename));
+}
+
 // ── Compact model conversion ──────────────────────────────────────────────────
 // Each project gets uploads/<CODE>/model.wsm.gz next to its .3dm (see convert.js).
 // Conversions run one at a time in a child process, so a huge file cannot take
 // the web server down with it. Until a project is converted the viewer falls
 // back to the .3dm.
-function compactPath(code) { return path.join(UPLOADS_DIR, code, "model.wsm.gz"); }
+// Bump COMPACT_VERSION when convert.js changes its output: every project is
+// then converted again in the background, and older files are removed.
+const COMPACT_VERSION = 2;
+function compactPath(code)     { return path.join(UPLOADS_DIR, code, `model.v${COMPACT_VERSION}.wsm.gz`); }
+function compactSkipPath(code) { return path.join(UPLOADS_DIR, code, `model.v${COMPACT_VERSION}.unsupported`); }
+const { EXIT_UNSUPPORTED } = require("./convert.js");
 
 const compactQueue = [];
 const compactFailed = new Set();
@@ -422,14 +441,19 @@ function runCompactQueue() {
   const code    = compactQueue.shift();
   const project = readProjects().find(p => p.code === code);
   const input   = project && path.join(UPLOADS_DIR, code, project.filename);
-  if (!input || !fs.existsSync(input) || fs.existsSync(compactPath(code))) return runCompactQueue();
+  if (!input || !fs.existsSync(input) || fs.existsSync(compactPath(code)) || fs.existsSync(compactSkipPath(code)))
+    return runCompactQueue();
 
   compactBusy = true;
   execFile(process.execPath, [path.join(__dirname, "convert.js"), input, compactPath(code)],
     { maxBuffer: 1024 * 1024 },
     (err, stdout, stderr) => {
       compactBusy = false;
-      if (err) {
+      dropFromCache(input);
+      if (err && err.code === EXIT_UNSUPPORTED) {
+        fs.writeFileSync(compactSkipPath(code), (stderr || "").trim());   // remembered across restarts
+        console.log(`[compact] ${code} not converted, viewer uses the .3dm: ${(stderr || "").trim()}`);
+      } else if (err) {
         compactFailed.add(code);
         console.error(`[compact] ${code} failed:`, (stderr || err.message).trim());
         fs.rmSync(compactPath(code) + ".part", { force: true });
@@ -442,6 +466,14 @@ function runCompactQueue() {
 
 // Backfill: convert every existing project that has no compact model yet
 function queueMissingCompacts() {
+  // Remove light models from older converter versions
+  for (const p of readProjects()) {
+    const dir = path.join(UPLOADS_DIR, p.code);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir))
+      if (/^model(\.v\d+)?\.(wsm\.gz|unsupported)$/.test(f) && f !== path.basename(compactPath(p.code)) && f !== path.basename(compactSkipPath(p.code)))
+        fs.rmSync(path.join(dir, f), { force: true });
+  }
   for (const p of readProjects())
     if (!compactFailed.has(p.code) && !fs.existsSync(compactPath(p.code))) queueCompact(p.code);
 }
@@ -449,5 +481,6 @@ function queueMissingCompacts() {
 app.listen(PORT, () => {
   console.log(`Woodstock Assembly Viewer running on http://localhost:${PORT}`);
   console.log(`Admin panel: http://localhost:${PORT}/admin`);
+  dropAllModelsFromCache();
   setTimeout(queueMissingCompacts, 5000);   // let the server settle before heavy work
 });
