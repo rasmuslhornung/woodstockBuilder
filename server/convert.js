@@ -15,6 +15,9 @@
 // Each object's vertices/indices follow the previous object's; indices are local to the object.
 
 const fs   = require("fs");
+
+class UnsupportedError extends Error {}
+const EXIT_UNSUPPORTED = 3;   // server.js: do not retry, use the .3dm
 const zlib = require("zlib");
 
 async function convert(inPath, outPath) {
@@ -61,6 +64,15 @@ async function convert(inPath, outPath) {
     const attr = ro.attributes();
     const type = geo.constructor.name;
     const acc  = { v: 0, i: 0, pos: [], nrm: [], idx: [] };
+
+    // Rhino blocks (also blocks nested inside other blocks) are drawn by the
+    // viewer's .3dm loader in ways this converter does not reproduce. Rather
+    // than risk showing a model with missing or extra beams, give up: the
+    // viewer keeps using the .3dm for these projects.
+    if (geo instanceof rhino.InstanceReference || attr.isInstanceDefinitionObject) {
+      geo.delete(); attr.delete(); ro.delete(); doc.delete();
+      throw new UnsupportedError("Model uses Rhino blocks; keeping the .3dm");
+    }
 
     if (geo instanceof rhino.Mesh) {
       addMesh(geo, acc);
@@ -114,7 +126,10 @@ if (require.main === module) {
   const t0 = Date.now();
   convert(inPath, outPath)
     .then(stats => { console.log(JSON.stringify({ ok: true, ms: Date.now() - t0, ...stats })); process.exit(0); })
-    .catch(err  => { console.error(JSON.stringify({ ok: false, error: String(err && err.message || err) })); process.exit(1); });
+    .catch(err  => {
+      console.error(JSON.stringify({ ok: false, error: String(err && err.message || err) }));
+      process.exit(err instanceof UnsupportedError ? EXIT_UNSUPPORTED : 1);
+    });
 }
 
-module.exports = { convert };
+module.exports = { convert, EXIT_UNSUPPORTED };
