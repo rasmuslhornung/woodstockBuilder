@@ -1,0 +1,202 @@
+{
+ "_comment": "One-time history of project opens taken from Railway's HTTP logs (30 days, 2026-11-18 to 2026-12-18), keyed by sha256(code). Applied at startup to projects that have no open history yet.",
+ "since": "2026-11-18T00:00:00.000Z",
+ "opens": {
+  "4ff9425ccab57716710987d39168237687185c0b805cb43681fc15b4cbf65871": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 10
+  },
+  "b398bc4fd3b44cb6eaa85a5e9067a77aaf70e4f1d38f78550b280263072e9526": {
+   "lastOpenedAt": "2026-12-14T00:00:00.000Z",
+   "openCount": 2
+  },
+  "3412e481775421a057a1fd125e89cd8c769717712b9e43a9d15f8fed20278b37": {
+   "lastOpenedAt": "2026-11-26T00:00:00.000Z",
+   "openCount": 2
+  },
+  "cdb5c0d551b8ace91dfdf28fb1a62dc5d244aeb08fa2ff8440220d7c74b09555": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 1
+  },
+  "3b39173875c00e8510876c64f67ab80d9d36369ab3268121fbf61bd3781f8b91": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 10
+  },
+  "80a659f32c5c0b8a5a3d0e905201410dab5cef1f3a64eb6920b368741aa9990f": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 4
+  },
+  "8caff3a9025f732f6595d2a9955c81af61e6466e4c2fd2573a252f1bd1200ea5": {
+   "lastOpenedAt": "2026-12-12T00:00:00.000Z",
+   "openCount": 3
+  },
+  "b1dd756d710260a2a5b46f5b7ac6b30e07f69f921290f842e5a2e83c178cc2d2": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 8
+  },
+  "6903899b91d9ba819f1fa1ce00f914bfef773c554623130c1135d00f4ab9a117": {
+   "lastOpenedAt": "2026-12-01T00:00:00.000Z",
+   "openCount": 1
+  },
+  "36b9ead0b0c8959f6d471c5cc4ce1ab8c1fd1ad8cff425748ef6d7b81af0dcc5": {
+   "lastOpenedAt": "2026-12-10T00:00:00.000Z",
+   "openCount": 1
+  },
+  "64233c2195515c8cefca36bfbd60c3946da5ca528e6903de2e37513dd0d8d66e": {
+   "lastOpenedAt": "2026-12-08T00:00:00.000Z",
+   "openCount": 2
+  },
+  "aa7546930839c743e6d9074e1c521421d18b69ec1b4dc5c5b600369fc1d4f01c": {
+   "lastOpenedAt": "2026-12-16T00:00:00.000Z",
+   "openCount": 12
+  },
+  "54017f84c590609d21e7cb79e96da2f1f7db154c9e94c36ed9e7cf7d50c6ac5f": {
+   "lastOpenedAt": "2026-12-16T00:00:00.000Z",
+   "openCount": 22
+  },
+  "7eadabf488e258e1b0c4a9b2d625c8379534053bba79b581fd309cb2cd63558e": {
+   "lastOpenedAt": "2026-12-15T00:00:00.000Z",
+   "openCount": 2
+  },
+  "a04e482c7a9af8260ae7d41ae03dae3bdfdb662aaefd1585502791f9c699bb83": {
+   "lastOpenedAt": "2026-11-27T00:00:00.000Z",
+   "openCount": 1
+  },
+  "d3a7bad931d1e35b9bb395e21ca3e36803a02f5b4d622647a09f6164fa055196": {
+   "lastOpenedAt": "2026-11-19T00:00:00.000Z",
+   "openCount": 2
+  },
+  "054a232bc0b5d0009d152358797c77de160c9edc97ed980971697dac81fd7445": {
+   "lastOpenedAt": "2026-11-25T00:00:00.000Z",
+   "openCount": 3
+  },
+  "947800069bd0b98b9fda5dd7ba2c8d49f50758f0ae4848d0260ac55f04958cc1": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 1
+  },
+  "61f7ff1b5140921762d68da1d7b20f2bcc4e1d07d758c332fb0ce10db29a7c1a": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 7
+  },
+  "8a8ec3f6bd6448af87c97c86fad5e260587de0fcb820a30e9f9f13e5551b3bb1": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 10
+  },
+  "7a478070d4c0e2b7e28ec5d5fc5c5adfae3199d03e77578202c6ffdd0d441ddb": {
+   "lastOpenedAt": "2026-11-27T00:00:00.000Z",
+   "openCount": 2
+  },
+  "63e7bf7d4958dccb7bfa0eedd6326f1de594cac3cab2a4732fa5bbb29a9ec4e7": {
+   "lastOpenedAt": "2026-11-30T00:00:00.000Z",
+   "openCount": 3
+  },
+  "6cb9515fe847f8228ec1dc58345fddf2364d06b43c33928bc9ccc207a53d75f5": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 1
+  },
+  "0c7f14818d6660d1311bb33873d9d4ca1b652a2dbe33a561dc7c79fe3886db18": {
+   "lastOpenedAt": "2026-12-16T00:00:00.000Z",
+   "openCount": 2
+  },
+  "90a89d021b6d716b7d5406a990bee1a4518472ecc4abbd0b190f7366c4d3d9ce": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 10
+  },
+  "787740bb361983955c9ff729ebe1bbc3355546378033369902f0b5a4918500eb": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 5
+  },
+  "c80cb5b98c7f7fa3b74b35ed1daf8092804fc227ea2100275038d8f82960b28c": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 5
+  },
+  "3efaae3cc9bfea4de7ba738972f6382f3dba184c00c180be44e537232a7d250b": {
+   "lastOpenedAt": "2026-12-15T00:00:00.000Z",
+   "openCount": 2
+  },
+  "6a3f96939fed3fdc578a3ec6b92270cb20921bbb790fa24d84bb8637f6d5ec9d": {
+   "lastOpenedAt": "2026-11-23T00:00:00.000Z",
+   "openCount": 1
+  },
+  "9bc5aab306ffb190afc80c8801e242eb9067fc6a5c493f66f64ada8574749d1e": {
+   "lastOpenedAt": "2026-11-29T00:00:00.000Z",
+   "openCount": 4
+  },
+  "5ef03a033792600022292c6c330aea40819d62e777e3812196702aa45924c14e": {
+   "lastOpenedAt": "2026-12-15T00:00:00.000Z",
+   "openCount": 8
+  },
+  "ce3c48cc4a9a86869e823d6bbceb330ad4b395880db9b80ac7e12a289a06a995": {
+   "lastOpenedAt": "2026-12-13T00:00:00.000Z",
+   "openCount": 2
+  },
+  "664bfc5f17a598e272ba81a23e99bf1f1a885995a8cbf84ffcb6384442660a36": {
+   "lastOpenedAt": "2026-12-16T00:00:00.000Z",
+   "openCount": 12
+  },
+  "1e38f99f1c870db0a6bed205e2111ffac25f77f631bafe8f137a0ba60d045578": {
+   "lastOpenedAt": "2026-11-29T00:00:00.000Z",
+   "openCount": 1
+  },
+  "8c720bb33a8a63d6a781bc4b978d34e88fdc7384e770a484bdd406defeb0ec52": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 10
+  },
+  "1531de642b549e86c71a0483c36632ed24f047c37d777423f70ca3395a9ed1ef": {
+   "lastOpenedAt": "2026-12-13T00:00:00.000Z",
+   "openCount": 4
+  },
+  "5df9aec74ae73f10f757818292a34e5b7f86ddbd562e43473ad9d2cfe6ba1162": {
+   "lastOpenedAt": "2026-11-27T00:00:00.000Z",
+   "openCount": 7
+  },
+  "20816d61f7d8d8700e0f81f120a08cf88dbefbe68df67393df3b429a4e00ca20": {
+   "lastOpenedAt": "2026-12-14T00:00:00.000Z",
+   "openCount": 6
+  },
+  "209f3d21b18e912846db8d3ce3288d0e0055eb18e56ca5788ea94fa9792d4428": {
+   "lastOpenedAt": "2026-12-15T00:00:00.000Z",
+   "openCount": 4
+  },
+  "9cadddcf5f6be1f9579d89541f5ea5152a6fdd252386225a49a5571292df5df6": {
+   "lastOpenedAt": "2026-12-14T00:00:00.000Z",
+   "openCount": 9
+  },
+  "a181858675bd55b92fb8c0f09db0b74b5dd371ff1cb92dfbf71d6ca9afe1e27f": {
+   "lastOpenedAt": "2026-11-19T00:00:00.000Z",
+   "openCount": 1
+  },
+  "f93680fdaf890c0af69adcd9c4547a250f1e3c4e10bd3ea3884d474256d59943": {
+   "lastOpenedAt": "2026-12-17T00:00:00.000Z",
+   "openCount": 6
+  },
+  "1400027ed9501a23da1c77e16b8d67f82d3a1ad25b2f9104583e00d34611b8c5": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 12
+  },
+  "33b332b34bc127cf26b395d0b5e0e40f133706804a2c75d28dd175cc4a5742df": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 2
+  },
+  "57240d45bc74f9370265a6d98f94d5f0b78b40560d33671644f7bde8e8d34fde": {
+   "lastOpenedAt": "2026-12-15T00:00:00.000Z",
+   "openCount": 1
+  },
+  "52d73fde7c83abc0ebdc386a4db6cf3c0422ba6438d03fb5d51fdf20d5109eb4": {
+   "lastOpenedAt": "2026-12-12T00:00:00.000Z",
+   "openCount": 2
+  },
+  "fa9d8545aecfe678bcb20805e2cf879451cb54ad7184a15435b526ceafd6f90f": {
+   "lastOpenedAt": "2026-12-10T00:00:00.000Z",
+   "openCount": 1
+  },
+  "ec17137dce29b109b4a81d2cb1a0a030ea20aa520485a559d0d75c70fc90acce": {
+   "lastOpenedAt": "2026-12-15T00:00:00.000Z",
+   "openCount": 14
+  },
+  "3281586bc4a551c302f61ca897356402d96f8752ee1086798912b649f784a1c0": {
+   "lastOpenedAt": "2026-12-18T00:00:00.000Z",
+   "openCount": 24
+  }
+ }
+}

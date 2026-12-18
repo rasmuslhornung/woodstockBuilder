@@ -329,6 +329,34 @@
     #photo-lightbox.show { display: flex; }
     #photo-lightbox img { max-width: 100%; max-height: 100%; border-radius: 6px; object-fit: contain; }
 
+    /* ── Project list toolbar: search, filter, sort, storage, bulk delete ── */
+    #proj-toolbar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .85rem 1rem; border-bottom: 1px solid var(--border); }
+    #proj-toolbar input[type=search] { flex: 1 1 200px; min-width: 160px; padding: .45rem .7rem; font-size: .82rem; }
+    #proj-toolbar select {
+      padding: .45rem .6rem; font-size: .82rem; border-radius: 8px;
+      background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+    }
+    #storage { display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem; border-bottom: 1px solid var(--border); font-size: .78rem; color: var(--muted); }
+    #storage-bar { flex: 1; max-width: 320px; height: 8px; border-radius: 99px; background: var(--surface2); overflow: hidden; }
+    #storage-fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s; }
+    #storage-fill.high { background: var(--danger); }
+    #bulk-bar { display: none; align-items: center; gap: .75rem; padding: .6rem 1rem; border-bottom: 1px solid var(--border);
+      background: rgba(239,68,68,.07); font-size: .82rem; }
+    #bulk-bar.show { display: flex; }
+    #bulk-bar .spacer { flex: 1; }
+    .btn-danger-solid { background: var(--danger); color: #fff; }
+    .btn-danger-solid:hover:not(:disabled) { opacity: .85; }
+    td.sel, th.sel { width: 1%; padding-right: 0; }
+    td.sel input, th.sel input { width: 16px; height: 16px; cursor: pointer; accent-color: var(--danger); }
+    tbody tr.selected { background: rgba(239,68,68,.06); }
+    .opened-cell { font-size: .78rem; white-space: nowrap; }
+    .opened-cell .sub { color: var(--muted); font-size: .72rem; }
+    .stale-tag { display: inline-block; font-size: .66rem; font-weight: 700; letter-spacing: .03em; padding: .08rem .45rem;
+      border-radius: 99px; background: rgba(217,119,6,.15); color: #b45309; margin-top: .15rem; }
+    html[data-theme="dark"] .stale-tag { color: #fbbf24; }
+    tr.stale .project-name { opacity: .8; }
+    .list-summary { padding: .55rem 1rem; font-size: .75rem; color: var(--muted); border-bottom: 1px solid var(--border); }
+
     /* Delete confirm overlay */
     #confirm-overlay {
       position: fixed; inset: 0; z-index: 200;
@@ -431,6 +459,36 @@
         <button class="btn btn-ghost btn-sm" id="refresh-btn">↺ Refresh</button>
       </div>
       <div class="card-body" style="padding:0">
+        <div id="storage">
+          <span id="storage-label">—</span>
+          <div id="storage-bar"><div id="storage-fill"></div></div>
+        </div>
+        <div id="proj-toolbar">
+          <input type="search" id="proj-search" placeholder="Søg navn, kunde eller kode">
+          <select id="proj-filter" aria-label="Filter">
+            <option value="all">Alle projekter</option>
+            <option value="30">Ikke åbnet i 30 dage</option>
+            <option value="60">Ikke åbnet i 60 dage</option>
+            <option value="90">Ikke åbnet i 90 dage</option>
+            <option value="180">Ikke åbnet i 180 dage</option>
+            <option value="never">Aldrig åbnet</option>
+          </select>
+          <select id="proj-sort" aria-label="Sort">
+            <option value="opened-asc">Sidst åbnet: ældst først</option>
+            <option value="opened-desc">Sidst åbnet: nyest først</option>
+            <option value="size-desc">Størst først</option>
+            <option value="created-desc">Oprettet: nyest først</option>
+            <option value="created-asc">Oprettet: ældst først</option>
+            <option value="name-asc">Navn A–Å</option>
+          </select>
+        </div>
+        <div id="bulk-bar">
+          <span id="bulk-label"></span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" id="bulk-clear">Fravælg</button>
+          <button class="btn btn-danger-solid btn-sm" id="bulk-delete">Slet valgte</button>
+        </div>
+        <div class="list-summary" id="list-summary"></div>
         <div class="tbl-wrap" id="table-wrap">
           <div class="empty-state"><div class="spinner"></div></div>
         </div>
@@ -743,6 +801,8 @@ const overlay = document.getElementById('confirm-overlay');
 
 function openConfirm(code, name) {
   pendingDelete = code;
+  document.querySelector('.confirm-box h3').textContent = T('delete_title');
+  document.getElementById('confirm-text').style.whiteSpace = '';
   document.getElementById('confirm-text').textContent =
     `"${name}" and its .3dm file will be permanently deleted. This cannot be undone.`;
   overlay.classList.add('show');
@@ -755,18 +815,22 @@ document.getElementById('confirm-cancel').addEventListener('click', () => {
 
 document.getElementById('confirm-delete').addEventListener('click', async () => {
   if (!pendingDelete) return;
-  const code = pendingDelete;
+  const codes = [].concat(pendingDelete);
   overlay.classList.remove('show');
   pendingDelete = null;
-  try {
-    await fetch(`/api/viewer/projects/${code}`, {
-      method: 'DELETE',
-      headers: { 'x-admin-password': adminPassword }
-    });
-    loadProjects();
-  } catch {
-    alert('Delete failed. Try again.');
+  const failed = [];
+  for (const code of codes) {           // one at a time keeps projects.json writes simple
+    try {
+      const res = await fetch(`/api/viewer/projects/${code}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-password': adminPassword }
+      });
+      if (!res.ok && res.status !== 404) failed.push(code);
+    } catch { failed.push(code); }
+    selected.delete(code);
   }
+  loadProjects();
+  if (failed.length) alert(`Delete failed for: ${failed.join(', ')}. Try again.`);
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -819,49 +883,135 @@ async function loadReports() {
   }
 }
 
-// Patch loadProjects to also refresh reports
-const _origLoad = loadProjects;
+// ── Project list (active versions of loadProjects / renderTable) ────────────
+// Adds "last opened", disk use, search, filter, sort and multi-select delete,
+// so unused projects can be found and removed to free space on the volume.
+let allProjects   = [];
+let trackingSince = null;            // the open history starts here
+const selected    = new Set();       // codes ticked for bulk delete
+const DAY         = 86400000;
+
+const T = (k, ...a) => { const v = (ADMIN_TR[adminLang] || ADMIN_TR.da)[k]; return typeof v === 'function' ? v(...a) : v; };
+const locale = () => adminLang === 'en' ? 'en-GB' : 'da-DK';
+const fmtD   = iso => iso ? new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+// Days since last opened; null = not opened since tracking started
+function daysSinceOpen(p) {
+  return p.lastOpenedAt ? Math.max(0, Math.floor((Date.now() - new Date(p.lastOpenedAt)) / DAY)) : null;
+}
+function isStale(p, days) {
+  const d = daysSinceOpen(p);
+  if (d === null) {
+    // Never opened: only "stale" once the project (or the history) is old enough
+    const since = Math.max(new Date(p.createdAt || 0).getTime(), new Date(trackingSince || 0).getTime());
+    return (Date.now() - since) / DAY >= days;
+  }
+  return d >= days;
+}
+function fmtBytes(b) {
+  if (b == null) return '—';
+  if (b < 1024 ** 2) return `${(b / 1024).toFixed(0)} KB`;
+  if (b < 1024 ** 3) return `${(b / 1024 ** 2).toFixed(b < 10 * 1024 ** 2 ? 1 : 0)} MB`;
+  return `${(b / 1024 ** 3).toFixed(2)} GB`;
+}
+
 loadProjects = async function () {
   const wrap = document.getElementById('table-wrap');
-  wrap.innerHTML = '<div class="empty-state"><div class="spinner"></div></div>';
+  if (!allProjects.length) wrap.innerHTML = '<div class="empty-state"><div class="spinner"></div></div>';
   try {
-    const [projRes, demoRes] = await Promise.all([
-      fetch('/api/viewer/projects', { headers: { 'x-admin-password': adminPassword } }),
-      fetch('/api/viewer/demo',     { headers: { 'x-admin-password': adminPassword } }),
+    const h = { 'x-admin-password': adminPassword };
+    const [projRes, demoRes, storRes] = await Promise.all([
+      fetch('/api/viewer/projects', { headers: h }),
+      fetch('/api/viewer/demo',     { headers: h }),
+      fetch('/api/viewer/storage',  { headers: h }),
       loadReports()
     ]);
-    const projects = await projRes.json();
-    const demoData = await demoRes.json();
-    currentDemoCode = demoData.demo?.code || null;
-    document.getElementById('project-count').textContent =
-      `${projects.length} project${projects.length !== 1 ? 's' : ''}`;
-    renderTable(projects);
+    allProjects = await projRes.json();
+    currentDemoCode = (await demoRes.json()).demo?.code || null;
+    const stor = storRes.ok ? await storRes.json() : null;
+    trackingSince = stor?.trackingSince || null;
+    renderStorage(stor);
+    for (const c of [...selected]) if (!allProjects.some(p => p.code === c)) selected.delete(c);
+    document.getElementById('project-count').textContent = T('n_projects', allProjects.length);
+    renderTable(allProjects);
   } catch {
     wrap.innerHTML = '<div class="empty-state"><p>Failed to load projects.</p></div>';
   }
 };
 
-// Patch renderTable to inject report badges
-const _origRender = renderTable;
-renderTable = function (projects) {
+let lastStorage = null;
+function renderStorage(stor = lastStorage) {
+  lastStorage = stor;
+  const label = document.getElementById('storage-label');
+  const fill  = document.getElementById('storage-fill');
+  if (!stor) { label.textContent = '—'; return; }
+  const total = stor.totalBytes, used = total && stor.freeBytes != null ? total - stor.freeBytes : stor.usedBytes;
+  const pct   = total ? Math.min(100, used / total * 100) : 0;
+  label.textContent = total ? T('storage', fmtBytes(used), fmtBytes(total), Math.round(pct)) : T('storage_nototal', fmtBytes(stor.usedBytes));
+  fill.style.width = pct + '%';
+  fill.classList.toggle('high', pct >= 85);
+}
+
+function visibleProjects() {
+  const q      = document.getElementById('proj-search').value.trim().toLowerCase();
+  const filter = document.getElementById('proj-filter').value;
+  const sort   = document.getElementById('proj-sort').value;
+  let list = allProjects.filter(p => {
+    if (q && !`${p.projectName} ${p.clientName || ''} ${p.code} ${p.filename}`.toLowerCase().includes(q)) return false;
+    if (filter === 'never') return !p.lastOpenedAt;
+    if (filter !== 'all')   return isStale(p, +filter);
+    return true;
+  });
+  const opened  = p => p.lastOpenedAt ? new Date(p.lastOpenedAt).getTime() : -Infinity;   // never opened = oldest
+  const created = p => new Date(p.createdAt || 0).getTime();
+  const cmp = {
+    'opened-asc':   (a, b) => opened(a) - opened(b) || created(a) - created(b),
+    'opened-desc':  (a, b) => opened(b) - opened(a),
+    'size-desc':    (a, b) => (b.diskBytes || 0) - (a.diskBytes || 0),
+    'created-desc': (a, b) => created(b) - created(a),
+    'created-asc':  (a, b) => created(a) - created(b),
+    'name-asc':     (a, b) => a.projectName.localeCompare(b.projectName, 'da'),
+  }[sort];
+  return list.sort(cmp);
+}
+
+// Threshold for the "unused" tag: the filter's days, else 60
+const staleDays = () => { const f = document.getElementById('proj-filter').value; return /^\d+$/.test(f) ? +f : 60; };
+
+function openedCell(p) {
+  const d = daysSinceOpen(p);
+  const stale = isStale(p, staleDays()) ? `<div class="stale-tag">${T('stale_tag', staleDays())}</div>` : '';
+  if (d === null) {
+    // Created after the history starts → it has simply never been opened
+    const newer = p.createdAt && trackingSince && new Date(p.createdAt) > new Date(trackingSince);
+    return `<td class="opened-cell">${newer ? T('never') : T('never_since', fmtD(trackingSince))}${stale}</td>`;
+  }
+  const rel = d === 0 ? T('today') : d === 1 ? T('yesterday') : T('days_ago', d);
+  return `<td class="opened-cell">${rel}<div class="sub">${fmtD(p.lastOpenedAt)} · ${T('opens', p.openCount || 0)}</div>${stale}</td>`;
+}
+
+renderTable = function () {
   const wrap = document.getElementById('table-wrap');
-  if (!projects.length) {
-    wrap.innerHTML = `<div class="empty-state">
-      <div class="ei">📋</div>
-      <p>No projects yet. Upload a .3dm file above to get started.</p>
-    </div>`;
+  if (!allProjects.length) {
+    wrap.innerHTML = `<div class="empty-state"><div class="ei">📋</div><p>${T('empty_msg')}</p></div>`;
+    document.getElementById('list-summary').textContent = '';
+    updateBulkBar();
     return;
   }
+  const list = visibleProjects();
+  const listBytes = list.reduce((n, p) => n + (p.diskBytes || 0), 0);
+  document.getElementById('list-summary').textContent = T('summary', list.length, allProjects.length, fmtBytes(listBytes));
 
-  const rows = projects.map(p => {
-    const viewerUrl    = `${location.protocol}//${location.host.replace(':3000',':3001')}/?code=${p.code}`;
-    const rCount       = (reportsByName[p.projectName] || []).length;
-    const badgeClass   = rCount > 0 ? 'report-badge' : 'report-badge none';
-    const badgeLabel   = rCount > 0 ? `🚩 ${rCount} report${rCount !== 1 ? 's' : ''}` : '🚩 No reports';
-    const isDemo       = p.code === currentDemoCode;
-    const mType        = p.modelType || 'production';
-    const isQ          = mType === 'quotation';
-    return `<tr data-code="${p.code}">
+  const rows = list.map(p => {
+    const viewerUrl  = `${location.protocol}//${location.host}/viewer.html?code=${encodeURIComponent(p.code)}&admin=1`;
+    const rCount     = (reportsByName[p.projectName] || []).length;
+    const badgeClass = rCount > 0 ? 'report-badge' : 'report-badge none';
+    const badgeLabel = rCount > 0 ? T('reports_badge', rCount) : T('no_reports_badge');
+    const isDemo     = p.code === currentDemoCode;
+    const isQ        = (p.modelType || 'production') === 'quotation';
+    const sel        = selected.has(p.code);
+    return `<tr data-code="${p.code}" class="${sel ? 'selected' : ''} ${isStale(p, staleDays()) ? 'stale' : ''}">
+      <td class="sel"><input type="checkbox" data-sel="${p.code}" ${sel ? 'checked' : ''} aria-label="${T('select')}"></td>
       <td>
         <div class="project-name">${esc(p.projectName)}${isDemo ? ' <span style="background:#F6C643;color:#1a1500;font-size:.65rem;font-weight:800;padding:.1rem .45rem;border-radius:99px;letter-spacing:.04em">DEMO</span>' : ''}</div>
         <div class="client-name">${esc(p.clientName || '—')}</div>
@@ -872,8 +1022,9 @@ renderTable = function (projects) {
           <button class="copy-btn" title="Copy code" data-copy="${p.code}">⎘</button>
         </div>
       </td>
-      <td><span class="file-size">${esc(p.filename)}<br>${fmtSize(p.fileSize)}</span></td>
-      <td class="date-cell">${fmtDate(p.createdAt)}</td>
+      <td><span class="file-size">${esc(p.filename)}<br>${fmtBytes(p.diskBytes ?? p.fileSize)}</span></td>
+      <td class="date-cell">${fmtD(p.createdAt)}</td>
+      ${openedCell(p)}
       <td class="actions">
         <button class="${badgeClass}" data-reports="${esc(p.projectName)}">${badgeLabel}</button>
         <span class="type-seg">
@@ -882,54 +1033,71 @@ renderTable = function (projects) {
         </span>
         <button class="btn ${isDemo ? 'btn-danger' : 'btn-ghost'} btn-sm" data-demo="${p.code}"
                 title="${isDemo ? 'Remove as guide demo' : 'Use as guide demo'}">${isDemo ? '★ Demo' : '☆ Demo'}</button>
-        <a href="${viewerUrl}" target="_blank" class="btn btn-ghost btn-sm">View ↗</a>
-        <button class="btn btn-danger" data-delete="${p.code}" data-name="${esc(p.projectName)}">Delete</button>
+        <a href="${viewerUrl}" target="_blank" class="btn btn-ghost btn-sm">${T('view')}</a>
+        <button class="btn btn-danger" data-delete="${p.code}" data-name="${esc(p.projectName)}">${T('delete')}</button>
       </td>
     </tr>`;
   }).join('');
 
-  wrap.innerHTML = `<table>
+  const allSel = list.length && list.every(p => selected.has(p.code));
+  wrap.innerHTML = list.length ? `<table>
     <thead><tr>
-      <th>Project</th>
-      <th>Client code</th>
-      <th>File</th>
-      <th>Created</th>
+      <th class="sel"><input type="checkbox" id="sel-all" ${allSel ? 'checked' : ''} title="${T('select_all_shown')}"></th>
+      <th>${T('col_project')}</th>
+      <th>${T('col_code')}</th>
+      <th>${T('col_file')}</th>
+      <th>${T('col_created')}</th>
+      <th>${T('col_opened')}</th>
       <th></th>
     </tr></thead>
     <tbody>${rows}</tbody>
-  </table>`;
+  </table>` : `<div class="empty-state"><p>${T('no_match')}</p></div>`;
 
-  // Copy buttons
-  wrap.querySelectorAll('.copy-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      navigator.clipboard.writeText(btn.dataset.copy).then(() => {
-        btn.textContent = '✓';
-        btn.classList.add('copied');
-        setTimeout(() => { btn.textContent = '⎘'; btn.classList.remove('copied'); }, 1500);
-      });
+  wrap.querySelectorAll('.copy-btn').forEach(btn => btn.addEventListener('click', () => {
+    navigator.clipboard.writeText(btn.dataset.copy).then(() => {
+      btn.textContent = '✓'; btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = '⎘'; btn.classList.remove('copied'); }, 1500);
     });
+  }));
+  wrap.querySelectorAll('[data-type][data-target]').forEach(btn => btn.addEventListener('click', () => setModelType(btn.dataset.type, btn.dataset.target)));
+  wrap.querySelectorAll('[data-demo]').forEach(btn => btn.addEventListener('click', () => setDemoProject(btn.dataset.demo)));
+  wrap.querySelectorAll('[data-delete]').forEach(btn => btn.addEventListener('click', () => openConfirm(btn.dataset.delete, btn.dataset.name)));
+  wrap.querySelectorAll('[data-reports]').forEach(btn => btn.addEventListener('click', () => openReportsModal(btn.dataset.reports)));
+  wrap.querySelectorAll('[data-sel]').forEach(cb => cb.addEventListener('change', () => {
+    cb.checked ? selected.add(cb.dataset.sel) : selected.delete(cb.dataset.sel);
+    cb.closest('tr').classList.toggle('selected', cb.checked);
+    updateBulkBar();
+  }));
+  document.getElementById('sel-all')?.addEventListener('change', e => {
+    list.forEach(p => e.target.checked ? selected.add(p.code) : selected.delete(p.code));
+    renderTable();
   });
-
-  // Type segmented toggle
-  wrap.querySelectorAll('[data-type][data-target]').forEach(btn => {
-    btn.addEventListener('click', () => setModelType(btn.dataset.type, btn.dataset.target));
-  });
-
-  // Demo buttons
-  wrap.querySelectorAll('[data-demo]').forEach(btn => {
-    btn.addEventListener('click', () => setDemoProject(btn.dataset.demo));
-  });
-
-  // Delete buttons
-  wrap.querySelectorAll('[data-delete]').forEach(btn => {
-    btn.addEventListener('click', () => openConfirm(btn.dataset.delete, btn.dataset.name));
-  });
-
-  // Report badge buttons
-  wrap.querySelectorAll('[data-reports]').forEach(btn => {
-    btn.addEventListener('click', () => openReportsModal(btn.dataset.reports));
-  });
+  updateBulkBar();
 };
+
+function updateBulkBar() {
+  const bar   = document.getElementById('bulk-bar');
+  const chosen = allProjects.filter(p => selected.has(p.code));
+  bar.classList.toggle('show', chosen.length > 0);
+  document.getElementById('bulk-label').textContent =
+    T('bulk_label', chosen.length, fmtBytes(chosen.reduce((n, p) => n + (p.diskBytes || 0), 0)));
+}
+
+['proj-search', 'proj-filter', 'proj-sort'].forEach(id =>
+  document.getElementById(id).addEventListener(id === 'proj-search' ? 'input' : 'change', () => renderTable()));
+document.getElementById('bulk-clear').addEventListener('click', () => { selected.clear(); renderTable(); });
+document.getElementById('bulk-delete').addEventListener('click', () => {
+  const chosen = allProjects.filter(p => selected.has(p.code));
+  if (!chosen.length) return;
+  pendingDelete = chosen.map(p => p.code);
+  document.querySelector('.confirm-box h3').textContent = T('bulk_title', chosen.length);
+  const names = chosen.slice(0, 8).map(p => `• ${p.projectName} (${p.code})`).join('\n')
+              + (chosen.length > 8 ? `\n${T('and_more', chosen.length - 8)}` : '');
+  const text = document.getElementById('confirm-text');
+  text.style.whiteSpace = 'pre-line';
+  text.textContent = T('bulk_text', fmtBytes(chosen.reduce((n, p) => n + (p.diskBytes || 0), 0))) + '\n\n' + names;
+  overlay.classList.add('show');
+});
 
 // ── Reports modal ─────────────────────────────────────────────────────────────
 const reportsModal = document.getElementById('reports-modal');
@@ -1052,6 +1220,30 @@ const ADMIN_TR = {
     no_reports:    'Ingen rapporter for dette projekt endnu. 🎉',
     reports_badge: (n) => `🚩 ${n} rapport${n !== 1 ? 'er' : ''}`,
     no_reports_badge: '🚩 Ingen rapporter',
+    n_projects:    n => `${n} projekt${n !== 1 ? 'er' : ''}`,
+    col_opened:    'Sidst åbnet',
+    today:         'I dag',
+    yesterday:     'I går',
+    days_ago:      d => `For ${d} dage siden`,
+    opens:         n => `${n} åbning${n !== 1 ? 'er' : ''}`,
+    never_since:   d => `Ikke åbnet siden ${d}`,
+    never:         'Aldrig åbnet',
+    stale_tag:     d => `Ikke brugt i ${d}+ dage`,
+    storage:       (u, t, p) => `Lager: ${u} af ${t} brugt (${p} %)`,
+    storage_nototal: u => `Lager brugt: ${u}`,
+    summary:       (n, all, b) => `Viser ${n} af ${all} projekter · ${b}`,
+    no_match:      'Ingen projekter matcher søgningen eller filteret.',
+    select:        'Vælg',
+    select_all_shown: 'Vælg alle viste',
+    bulk_label:    (n, b) => `${n} valgt · frigør ${b}`,
+    bulk_title:    n => `Slet ${n} projekt${n !== 1 ? 'er' : ''}?`,
+    bulk_text:     b => `Projekterne og deres filer slettes permanent, og deres koder holder op med at virke. Frigør ${b}. Kan ikke fortrydes.`,
+    and_more:      n => `… og ${n} mere`,
+    search_ph:     'Søg navn, kunde eller kode',
+    f_all: 'Alle projekter', f_days: d => `Ikke åbnet i ${d} dage`, f_never: 'Ikke åbnet i perioden',
+    s_opened_asc: 'Sidst åbnet: ældst først', s_opened_desc: 'Sidst åbnet: nyest først', s_size_desc: 'Størst først',
+    s_created_desc: 'Oprettet: nyest først', s_created_asc: 'Oprettet: ældst først', s_name_asc: 'Navn A–Å',
+    bulk_clear: 'Fravælg', bulk_delete: 'Slet valgte',
   },
   en: {
     page_title:    '3DM Projects — Admin',
@@ -1084,6 +1276,30 @@ const ADMIN_TR = {
     no_reports:    'No reports for this project yet. 🎉',
     reports_badge: (n) => `🚩 ${n} report${n !== 1 ? 's' : ''}`,
     no_reports_badge: '🚩 No reports',
+    n_projects:    n => `${n} project${n !== 1 ? 's' : ''}`,
+    col_opened:    'Last opened',
+    today:         'Today',
+    yesterday:     'Yesterday',
+    days_ago:      d => `${d} days ago`,
+    opens:         n => `${n} open${n !== 1 ? 's' : ''}`,
+    never_since:   d => `Not opened since ${d}`,
+    never:         'Never opened',
+    stale_tag:     d => `Unused ${d}+ days`,
+    storage:       (u, t, p) => `Storage: ${u} of ${t} used (${p}%)`,
+    storage_nototal: u => `Storage used: ${u}`,
+    summary:       (n, all, b) => `Showing ${n} of ${all} projects · ${b}`,
+    no_match:      'No projects match the search or filter.',
+    select:        'Select',
+    select_all_shown: 'Select all shown',
+    bulk_label:    (n, b) => `${n} selected · frees ${b}`,
+    bulk_title:    n => `Delete ${n} project${n !== 1 ? 's' : ''}?`,
+    bulk_text:     b => `The projects and their files are permanently deleted and their codes stop working. Frees ${b}. This cannot be undone.`,
+    and_more:      n => `… and ${n} more`,
+    search_ph:     'Search name, client or code',
+    f_all: 'All projects', f_days: d => `Not opened in ${d} days`, f_never: 'Not opened in the period',
+    s_opened_asc: 'Last opened: oldest first', s_opened_desc: 'Last opened: newest first', s_size_desc: 'Largest first',
+    s_created_desc: 'Created: newest first', s_created_asc: 'Created: oldest first', s_name_asc: 'Name A–Z',
+    bulk_clear: 'Clear', bulk_delete: 'Delete selected',
   }
 };
 
@@ -1119,6 +1335,21 @@ function applyAdminLang(lang) {
 
   // Reports modal close
   set('rm-close', tr.reports_close);
+
+  // Project list toolbar
+  setPh('proj-search', tr.search_ph);
+  document.querySelectorAll('#proj-filter option').forEach(o =>
+    o.textContent = o.value === 'all' ? tr.f_all : o.value === 'never' ? tr.f_never : tr.f_days(o.value));
+  document.querySelectorAll('#proj-sort option').forEach(o => o.textContent = tr['s_' + o.value.replace('-', '_')]);
+  set('bulk-clear', tr.bulk_clear);
+  set('bulk-delete', tr.bulk_delete);
+  setQ('#app .card:nth-of-type(2) .card-header h2', tr.all_projects);
+  set('refresh-btn', tr.refresh);
+  if (typeof allProjects !== 'undefined' && allProjects.length) {
+    document.getElementById('project-count').textContent = tr.n_projects(allProjects.length);
+    renderStorage();
+    renderTable();
+  }
 
   // Lang button
   const newLabel = lang === 'da' ? 'EN' : 'DA';
