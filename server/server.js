@@ -110,6 +110,34 @@ function fixFilenameEncoding(s) {
   }
 })();
 
+// ── Open tracking ─────────────────────────────────────────────────────────────
+// Each project records lastOpenedAt / openCount whenever its code is looked up,
+// so the admin page can show which projects nobody uses any more.
+// TRACKING_SINCE: the earliest date the history covers. Projects never opened
+// since then show as "not opened since <date>".
+let TRACKING_SINCE = new Date().toISOString();
+
+(function seedOpenHistory() {
+  try {
+    const seedPath = path.join(__dirname, "opens-seed.json");
+    const markPath = path.join(DATA_DIR, "opens-seed.applied");
+    if (fs.existsSync(markPath)) { TRACKING_SINCE = fs.readFileSync(markPath, "utf8").trim() || TRACKING_SINCE; return; }
+    const seed = fs.existsSync(seedPath) ? JSON.parse(fs.readFileSync(seedPath, "utf8")) : null;
+    const projects = JSON.parse(fs.readFileSync(PROJECTS_PATH, "utf8"));
+    let applied = 0;
+    for (const p of projects) {
+      const hit = seed?.opens[crypto.createHash("sha256").update(p.code).digest("hex")];
+      if (hit && !p.lastOpenedAt) { p.lastOpenedAt = hit.lastOpenedAt; p.openCount = hit.openCount; applied++; }
+    }
+    if (applied) fs.writeFileSync(PROJECTS_PATH, JSON.stringify(projects, null, 2));
+    TRACKING_SINCE = seed?.since || TRACKING_SINCE;
+    fs.writeFileSync(markPath, TRACKING_SINCE);
+    console.log(`[startup] Open history: seeded ${applied} project(s), tracking since ${TRACKING_SINCE}`);
+  } catch (err) {
+    console.error("[startup] Open history seed failed:", err);
+  }
+})();
+
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "..", "public")));
@@ -183,7 +211,31 @@ app.post("/api/viewer/projects", requireAdmin, upload.single("file"), (req, res)
 });
 
 // GET /api/viewer/projects — list all projects (admin)
-app.get("/api/viewer/projects", requireAdmin, (req, res) => res.json(readProjects()));
+app.get("/api/viewer/projects", requireAdmin, (req, res) => {
+  res.json(readProjects().map(p => ({ ...p, diskBytes: dirSize(path.join(UPLOADS_DIR, p.code)) })));
+});
+
+// GET /api/viewer/storage — admin: volume usage, for the storage bar
+app.get("/api/viewer/storage", requireAdmin, (req, res) => {
+  let totalBytes = null, freeBytes = null;
+  try {
+    const st = fs.statfsSync(UPLOADS_DIR);
+    totalBytes = st.blocks * st.bsize;
+    freeBytes  = st.bavail * st.bsize;
+  } catch { /* not supported here */ }
+  res.json({ usedBytes: dirSize(UPLOADS_DIR), totalBytes, freeBytes, trackingSince: TRACKING_SINCE });
+});
+
+function dirSize(dir) {
+  let total = 0;
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      total += e.isDirectory() ? dirSize(full) : fs.statSync(full).size;
+    }
+  } catch { /* missing folder counts as 0 */ }
+  return total;
+}
 
 // DELETE /api/viewer/projects/:code — delete project + files (admin)
 app.delete("/api/viewer/projects/:code", requireAdmin, (req, res) => {
@@ -194,6 +246,7 @@ app.delete("/api/viewer/projects/:code", requireAdmin, (req, res) => {
 
   projects.splice(idx, 1);
   writeProjects(projects);
+  try { if (JSON.parse(fs.readFileSync(DEMO_PATH, "utf8")) === code) fs.writeFileSync(DEMO_PATH, "null"); } catch {}
 
   const dir = path.join(UPLOADS_DIR, code);
   if (fs.existsSync(dir)) {
@@ -205,8 +258,15 @@ app.delete("/api/viewer/projects/:code", requireAdmin, (req, res) => {
 
 // GET /api/viewer/project/:code — public lookup by code
 app.get("/api/viewer/project/:code", (req, res) => {
-  const project = readProjects().find(p => p.code === req.params.code.toUpperCase());
+  const projects = readProjects();
+  const project  = projects.find(p => p.code === req.params.code.toUpperCase());
   if (!project) return res.status(404).json({ error: "Invalid code" });
+  // Admin preview ("View ↗" from the admin page) passes ?admin=1 and is not counted
+  if (req.query.admin !== "1") {
+    project.lastOpenedAt = new Date().toISOString();
+    project.openCount    = (project.openCount || 0) + 1;
+    writeProjects(projects);
+  }
   res.json({
     projectName: project.projectName,
     clientName:  project.clientName,
@@ -398,7 +458,10 @@ app.post("/api/viewer/scan-uploads", requireAdmin, (req, res) => {
 });
 
 // Convenience routes
-app.get("/",      (req, res) => res.redirect("/viewer.html"));
+app.get("/",      (req, res) => {   // keep ?code=… when redirecting
+  const q = req.originalUrl.indexOf("?");
+  res.redirect("/viewer.html" + (q >= 0 ? req.originalUrl.slice(q) : ""));
+});
 app.get("/admin", (req, res) => res.redirect("/viewer-admin.html"));
 
 // ── Page cache ────────────────────────────────────────────────────────────────

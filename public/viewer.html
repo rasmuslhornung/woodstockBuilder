@@ -1401,7 +1401,9 @@ async function loadByCode(code) {
   clearCodeError();
   showLoading(L('loading_lookup'));
   try {
-    const infoRes = await fetch(`${API_BASE}/api/viewer/project/${encodeURIComponent(code)}`);
+    // Opens from the admin page's preview link are not counted as customer opens
+    const adminPreview = new URLSearchParams(location.search).get('admin') === '1' ? '?admin=1' : '';
+    const infoRes = await fetch(`${API_BASE}/api/viewer/project/${encodeURIComponent(code)}${adminPreview}`);
     if (!infoRes.ok) {
       hideLoading();
       showCodeError(L('err_invalid_code'));
