@@ -69,6 +69,23 @@
     #code-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79,158,255,.15); }
     #code-input::placeholder { color: var(--muted); letter-spacing: .08em; font-size: 1rem; font-weight: 400; }
     #code-error { font-size: .82rem; color: #f87171; min-height: 1.1rem; width: 100%; text-align: center; }
+    #recent-projects { width: 100%; text-align: left; }
+    .recent-title { font-size: .63rem; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: .5rem; }
+    #recent-list { list-style: none; display: flex; flex-direction: column; gap: .45rem; max-height: 14.5rem; overflow-y: auto; }
+    #recent-list li { display: flex; align-items: stretch; gap: .35rem; }
+    .recent-open {
+      flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .15rem; text-align: left;
+      background: var(--surface2); border: 1.5px solid var(--border); border-radius: var(--r-sm);
+      padding: .7rem .9rem; color: var(--text); cursor: pointer; font: inherit; transition: border-color .15s;
+    }
+    .recent-open:hover, .recent-open:focus-visible { border-color: var(--accent); outline: none; }
+    .recent-name { font-size: .92rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recent-meta { font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recent-forget {
+      flex: none; width: 2.4rem; background: none; border: 1px solid var(--border); border-radius: var(--r-sm);
+      color: var(--muted); font-size: 1.1rem; cursor: pointer;
+    }
+    .recent-forget:hover { color: #f87171; border-color: #f87171; }
     .lc-divider {
       width: 100%; display: flex; align-items: center; gap: .75rem;
       color: var(--muted); font-size: .75rem;
@@ -833,6 +850,10 @@
       <h1>Assembly Viewer</h1>
       <p>Enter the project code you received<br>to open your model.</p>
     </div>
+    <div id="recent-projects" style="display:none">
+      <div class="recent-title">Your projects</div>
+      <ul id="recent-list"></ul>
+    </div>
     <div class="lc-input">
       <input type="text" id="code-input" placeholder="Enter code…" maxlength="8"
              autocomplete="off" spellcheck="false">
@@ -1327,6 +1348,8 @@ function showLanding() {
   document.getElementById('ui-toggles').classList.remove('hidden');
   clearCodeError();
   document.getElementById('code-input').value = '';
+  setUrlCode(null);
+  renderRecentProjects();
 }
 function showCodeError(msg) {
   const el = document.getElementById('code-error');
@@ -1388,6 +1411,7 @@ function loadFile(file) {
   loader.load(url, group => {
     URL.revokeObjectURL(url);
     clearModel();
+    setUrlCode(null);
     _applyGroup(group, file.name, '');
   }, undefined, err => {
     URL.revokeObjectURL(url);
@@ -1397,15 +1421,23 @@ function loadFile(file) {
   });
 }
 
-async function loadByCode(code) {
+async function loadByCode(code, { remember = true } = {}) {
   clearCodeError();
   showLoading(L('loading_lookup'));
   try {
     // Opens from the admin page's preview link are not counted as customer opens
-    const adminPreview = new URLSearchParams(location.search).get('admin') === '1' ? '?admin=1' : '';
-    const infoRes = await fetch(`${API_BASE}/api/viewer/project/${encodeURIComponent(code)}${adminPreview}`);
+    // and are not remembered on the device; nor is the demo tour's model.
+    const isAdminPreview = new URLSearchParams(location.search).get('admin') === '1';
+    if (isAdminPreview) remember = false;
+    const query = isAdminPreview ? '?admin=1' : remember ? '' : '?remember=0';
+    const infoRes = await fetch(`${API_BASE}/api/viewer/project/${encodeURIComponent(code)}${query}`);
     if (!infoRes.ok) {
       hideLoading();
+      if (infoRes.status === 404) {
+        forgetRecentLocal(code);
+        renderRecentProjects(recentProjects.filter(p => p.code !== code));
+        if (new URLSearchParams(location.search).get('code')?.toUpperCase() === code) setUrlCode(null);
+      }
       showCodeError(L('err_invalid_code'));
       return;
     }
@@ -1415,6 +1447,10 @@ async function loadByCode(code) {
       clearModel();                                          // resets to 'production'
       currentModelType = info.modelType || 'production';    // restore correct type after clear
       _applyGroup(group, info.projectName || info.filename, info.clientName || '');
+      if (remember) {
+        rememberProjectLocal({ code, projectName: info.projectName, clientName: info.clientName });
+        setUrlCode(code);   // bookmarks and "Add to Home Screen" keep the project
+      }
     };
     if (info.compact) {
       try {
@@ -1496,14 +1532,102 @@ document.getElementById('code-submit').addEventListener('click', () => {
 document.getElementById('code-input').addEventListener('keydown', e => {
   if (e.key === 'Enter') document.getElementById('code-submit').click();
 });
-document.getElementById('change-project-btn').addEventListener('click', showLanding);
+document.getElementById('change-project-btn').addEventListener('click', () => showLanding());
 
-// ── Auto-load from ?code= URL param ──────────────────────────────────────────────
-(function () {
-  const params = new URLSearchParams(window.location.search);
+// ── Remembered projects ──────────────────────────────────────────────────────────
+// Projects opened on this device are remembered, so customers don't have to type
+// their code every time: the latest opens by itself, the rest are listed on the
+// landing page. The server keeps the list in a long-lived cookie
+// (GET /api/viewer/recent); localStorage is a copy for when cookies are blocked.
+function getRecentLocal() {
+  try {
+    const list = JSON.parse(localStorage.getItem('wsRecentProjects') || '[]');
+    return Array.isArray(list) ? list.filter(p => p && typeof p.code === 'string') : [];
+  } catch { return []; }
+}
+function setRecentLocal(list) {
+  try { localStorage.setItem('wsRecentProjects', JSON.stringify(list.slice(0, 8))); } catch {}
+}
+function rememberProjectLocal(p) {
+  setRecentLocal([p, ...getRecentLocal().filter(x => x.code !== p.code)]);
+}
+function forgetRecentLocal(code) {
+  setRecentLocal(getRecentLocal().filter(x => x.code !== code));
+}
+let recentProjects = [];
+async function fetchRecentProjects() {
+  let server = null;
+  try {
+    const r = await fetch(`${API_BASE}/api/viewer/recent`, { cache: 'no-store' });
+    if (r.ok) server = await r.json();
+  } catch {}
+  const local = getRecentLocal();
+  if (!Array.isArray(server)) return local;
+  // The server only returns projects that still exist: refresh names and drop
+  // entries the server knows are gone, keep local-only ones (cookies blocked).
+  const merged = [...server];
+  for (const p of local) if (!merged.some(x => x.code === p.code)) merged.push(p);
+  setRecentLocal(merged);
+  return merged;
+}
+function renderRecentProjects(list = getRecentLocal()) {
+  recentProjects = list;
+  const box = document.getElementById('recent-projects');
+  const ul  = document.getElementById('recent-list');
+  if (!box || !ul) return;
+  ul.innerHTML = '';
+  box.style.display = list.length ? '' : 'none';
+  for (const p of list) {
+    const li = document.createElement('li');
+    const open = document.createElement('button');
+    open.className = 'recent-open';
+    const name = document.createElement('span');
+    name.className = 'recent-name';
+    name.textContent = p.projectName || p.code;
+    const meta = document.createElement('span');
+    meta.className = 'recent-meta';
+    meta.textContent = [p.clientName, p.code].filter(Boolean).join(' · ');
+    open.append(name, meta);
+    open.addEventListener('click', () => loadByCode(p.code));
+    const del = document.createElement('button');
+    del.className = 'recent-forget';
+    del.textContent = '×';
+    del.title = L('recent_forget');
+    del.setAttribute('aria-label', L('recent_forget'));
+    del.addEventListener('click', () => {
+      forgetRecentLocal(p.code);
+      fetch(`${API_BASE}/api/viewer/recent/${encodeURIComponent(p.code)}`, { method: 'DELETE' }).catch(() => {});
+      renderRecentProjects(recentProjects.filter(x => x.code !== p.code));
+    });
+    li.append(open, del);
+    ul.appendChild(li);
+  }
+}
+function setUrlCode(code) {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set('code', code); else url.searchParams.delete('code');
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+}
+
+// On start: ?code= in the URL wins, else open the project this device used last.
+async function autoOpenProject() {
+  const params  = new URLSearchParams(location.search);
   const urlCode = params.get('code');
-  if (urlCode) loadByCode(urlCode.toUpperCase());
-})();
+  if (urlCode) {
+    loadByCode(urlCode.trim().toUpperCase());
+    fetchRecentProjects().then(renderRecentProjects);
+    return;
+  }
+  renderRecentProjects();
+  const list = await fetchRecentProjects();
+  renderRecentProjects(list);
+  if (params.get('admin') === '1') return;
+  // Don't jump away if the visitor already started something on the landing page
+  const landingUntouched = document.getElementById('landing').style.display !== 'none'
+    && !document.getElementById('code-input').value
+    && !document.getElementById('loading').classList.contains('show');
+  if (list.length && landingUntouched) loadByCode(list[0].code);
+}
 
 document.addEventListener('dragover',  e => { e.preventDefault(); document.getElementById('drop-overlay').classList.add('show'); });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.getElementById('drop-overlay').classList.remove('show'); });
@@ -3241,7 +3365,7 @@ document.getElementById('gd-start-tour').addEventListener('click', async () => {
       _startTour();
     };
 
-    loadByCode(demo.code);
+    loadByCode(demo.code, { remember: false });
   } catch {
     btn.disabled = false;
     btn.textContent = L('gd_start_tour') || 'Indlæs demo og start tur →';
@@ -3482,6 +3606,8 @@ const TRANSLATIONS = {
     landing_sub:      'Indtast projektkoden du har modtaget\nfor at åbne din model.',
     code_placeholder: 'Indtast kode…',
     open_project:     'Åbn Projekt →',
+    recent_title:     'Dine projekter',
+    recent_forget:    'Glem projektet på denne enhed',
     or:               'eller',
     open_local:       'Åbn lokal .3dm fil',
     how_to_build:     '? Sådan bygger du med Woodstock Robotics',
@@ -3586,6 +3712,8 @@ const TRANSLATIONS = {
     landing_sub:      'Enter the project code you received\nto open your model.',
     code_placeholder: 'Enter code…',
     open_project:     'Open Project →',
+    recent_title:     'Your projects',
+    recent_forget:    'Forget this project on this device',
     or:               'or',
     open_local:       'Open local .3dm file',
     how_to_build:     '? How to build with Woodstock Robotics',
@@ -3710,6 +3838,8 @@ function applyLang(lang) {
   if (lcP) lcP.innerHTML = tr.landing_sub.replace(/\n/g, '<br>');
   setPlaceholder('code-input', tr.code_placeholder);
   set('code-submit', tr.open_project);
+  setQ('.recent-title', tr.recent_title);
+  if (typeof recentProjects !== 'undefined' && recentProjects.length) renderRecentProjects(recentProjects);
   setQ('.lc-divider span', tr.or);
   const fileLabel = document.querySelector('label[for="file-input"]');
   if (fileLabel) fileLabel.textContent = tr.open_local;
@@ -4001,6 +4131,7 @@ document.getElementById('plan-close').addEventListener('click', hidePlanOverlay)
 (function wsInit() {
   applyTheme(localStorage.getItem('wsTheme') || 'light');
   applyLang(localStorage.getItem('wsLang')   || 'da');
+  autoOpenProject();
 })();
 </script>
 </body>

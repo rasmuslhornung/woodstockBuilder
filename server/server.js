@@ -257,15 +257,64 @@ app.delete("/api/viewer/projects/:code", requireAdmin, (req, res) => {
 });
 
 // GET /api/viewer/project/:code — public lookup by code
-app.get("/api/viewer/project/:code", (req, res) => {
+// ── Remembered projects ─────────────────────────────────────────────────────────
+// The viewer remembers which projects a device has opened, so customers don't
+// have to type their code every time. The list lives in a cookie set by the
+// server: Safari wipes storage written by scripts after 7 days without a
+// visit, but leaves cookies set in an HTTP response alone.
+const RECENT_COOKIE = "ws_recent";
+const RECENT_MAX    = 8;
+function readRecentCodes(req) {
+  const m = (req.headers.cookie || "").match(/(?:^|;\s*)ws_recent=([^;]*)/);
+  if (!m) return [];
+  let raw = m[1];
+  try { raw = decodeURIComponent(raw); } catch {}
+  const codes = raw.split(".").map(c => c.trim().toUpperCase()).filter(c => /^[A-Z0-9]{4,12}$/.test(c));
+  return [...new Set(codes)].slice(0, RECENT_MAX);
+}
+function writeRecentCodes(req, res, codes) {
+  const secure = req.secure || req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  res.append("Set-Cookie", codes.length
+    ? `${RECENT_COOKIE}=${codes.slice(0, RECENT_MAX).join(".")}; Path=/; Max-Age=${400 * 86400}; SameSite=Lax${secure}`
+    : `${RECENT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`);
+}
+
+// GET /api/viewer/recent — the projects this device has opened, newest first
+app.get("/api/viewer/recent", (req, res) => {
+  const codes    = readRecentCodes(req);
   const projects = readProjects();
-  const project  = projects.find(p => p.code === req.params.code.toUpperCase());
-  if (!project) return res.status(404).json({ error: "Invalid code" });
+  const list = codes
+    .map(code => projects.find(p => p.code === code))
+    .filter(Boolean)
+    .map(p => ({ code: p.code, projectName: p.projectName, clientName: p.clientName }));
+  // Drop codes of deleted projects from the cookie
+  if (list.length !== codes.length) writeRecentCodes(req, res, list.map(p => p.code));
+  res.set("Cache-Control", "no-store").json(list);
+});
+
+// DELETE /api/viewer/recent/:code — forget a project on this device
+app.delete("/api/viewer/recent/:code", (req, res) => {
+  const code = req.params.code.toUpperCase();
+  writeRecentCodes(req, res, readRecentCodes(req).filter(c => c !== code));
+  res.json({ ok: true });
+});
+
+app.get("/api/viewer/project/:code", (req, res) => {
+  const code     = req.params.code.toUpperCase();
+  const projects = readProjects();
+  const project  = projects.find(p => p.code === code);
+  const recent   = readRecentCodes(req);
+  if (!project) {
+    if (recent.includes(code)) writeRecentCodes(req, res, recent.filter(c => c !== code));
+    return res.status(404).json({ error: "Invalid code" });
+  }
   // Admin preview ("View ↗" from the admin page) passes ?admin=1 and is not counted
   if (req.query.admin !== "1") {
     project.lastOpenedAt = new Date().toISOString();
     project.openCount    = (project.openCount || 0) + 1;
     writeProjects(projects);
+    // The demo tour passes ?remember=0: the demo is not the customer's project
+    if (req.query.remember !== "0") writeRecentCodes(req, res, [code, ...recent.filter(c => c !== code)]);
   }
   res.json({
     projectName: project.projectName,
